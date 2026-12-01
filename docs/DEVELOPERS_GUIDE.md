@@ -20,6 +20,8 @@ dotnet test AgentTasktrayViewer.sln --configuration Debug --no-build
 
 ## MSIX署名
 
+訂正版の4成分版、隔離CLI試験と将来の取り下げ・再公開は[訂正リリースの準備](corrected-releases.md)を参照してください。
+
 開発用の署名にはPC共通の署名設定と`CurrentUser\My`証明書ストアを使用します。PFXはリポジトリへコピーしません。
 
 ```powershell

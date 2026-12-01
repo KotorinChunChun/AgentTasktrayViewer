@@ -3,7 +3,9 @@ param(
     [string]$ConfigurationFile = 'packaging/msix/development.json',
     [switch]$SkipSigning,
     [string]$SigningBundlePath = 'C:\Users\kc\Downloads\開発用暫定署名',
-    [string]$SigningProfilePath
+    [string]$SigningProfilePath,
+    [string]$Version,
+    [switch]$PlanOnly
 )
 
 $ErrorActionPreference = 'Stop'
@@ -11,16 +13,29 @@ $projectRoot = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 $configurationPath = (Resolve-Path (Join-Path $projectRoot $ConfigurationFile)).Path
 $configuration = Get-Content -LiteralPath $configurationPath -Raw | ConvertFrom-Json
 $buildProperties = [xml](Get-Content -LiteralPath (Join-Path $projectRoot 'Directory.Build.props') -Raw)
-$versionPrefix = [string]$buildProperties.Project.PropertyGroup.VersionPrefix
-if ($versionPrefix -notmatch '^(\d+)\.(\d+)\.(\d+)$') {
-    throw "VersionPrefixはMAJOR.MINOR.PATCH形式で指定してください: $versionPrefix"
+Import-Module (Join-Path $PSScriptRoot 'ReleaseVersion.psm1') -Force
+if (!$Version) { $Version = [string]$buildProperties.Project.PropertyGroup.VersionPrefix }
+$versionInfo = Get-ReleaseVersionInfo $Version
+$versionPrefix = $versionInfo.ProductVersion
+$packageVersion = $versionInfo.PackageVersion
+$definition = Get-Content (Join-Path $projectRoot 'tool.json') -Raw | ConvertFrom-Json
+$definition.version = $versionPrefix
+$manifestTemplate = Get-Content -LiteralPath (Join-Path $projectRoot 'packaging/msix/Package.appxmanifest.template') -Raw
+$manifest = $manifestTemplate.Replace('__IDENTITY_NAME__', [Security.SecurityElement]::Escape([string]$configuration.IdentityName))
+$manifest = $manifest.Replace('__PUBLISHER__', [Security.SecurityElement]::Escape([string]$configuration.Publisher))
+$manifest = $manifest.Replace('__PUBLISHER_DISPLAY_NAME__', [Security.SecurityElement]::Escape([string]$configuration.PublisherDisplayName))
+$manifest = $manifest.Replace('__DISPLAY_NAME__', [Security.SecurityElement]::Escape([string]$configuration.DisplayName))
+$manifest = $manifest.Replace('__VERSION__', $packageVersion)
+# 版の計画だけならビルド・署名・成果物への書込みは行わない。
+if ($PlanOnly) {
+    [pscustomobject]@{ Version = $versionInfo; Tool = $definition; Manifest = $manifest }
+    return
 }
-$packageVersion = "$($Matches[1]).$($Matches[2]).$($Matches[3]).0"
-$artifactRoot = Join-Path $projectRoot 'artifacts/msix'
+$artifactRoot = Join-Path $projectRoot ('artifacts/msix/' + [guid]::NewGuid().ToString('N'))
 $publishDirectory = Join-Path $artifactRoot 'publish'
 $layoutDirectory = Join-Path $artifactRoot 'layout'
 $outputDirectory = Join-Path $projectRoot 'release/Publish'
-$packagePath = Join-Path $outputDirectory "AgentTasktrayViewer_v$versionPrefix.msix"
+$packagePath = Join-Path $outputDirectory $versionInfo.PackageFileName
 
 function Find-WindowsSdkTool {
     param([Parameter(Mandatory)][string]$Name)
@@ -145,9 +160,6 @@ function New-PlaceholderPng {
     }
 }
 
-if (Test-Path -LiteralPath $artifactRoot) {
-    Remove-Item -LiteralPath $artifactRoot -Recurse -Force
-}
 New-Item -ItemType Directory -Path $publishDirectory, $layoutDirectory, (Join-Path $layoutDirectory 'Assets'), $outputDirectory -Force | Out-Null
 
 dotnet publish (Join-Path $projectRoot 'src/AgentTasktrayViewer.App/AgentTasktrayViewer.App.csproj') `
@@ -157,6 +169,7 @@ dotnet publish (Join-Path $projectRoot 'src/AgentTasktrayViewer.App/AgentTasktra
     --output $publishDirectory `
     -p:PublishSingleFile=true `
     -p:PublishTrimmed=false `
+    "-p:VersionPrefix=$versionPrefix" `
     -p:DebugType=None `
     -p:DebugSymbols=false
 if ($LASTEXITCODE -ne 0) { throw '発行に失敗しました。' }
@@ -168,17 +181,8 @@ New-PlaceholderPng -Path (Join-Path $assetsDirectory 'Square44x44Logo.png') -Wid
 New-PlaceholderPng -Path (Join-Path $assetsDirectory 'Square150x150Logo.png') -Width 150 -Height 150
 New-PlaceholderPng -Path (Join-Path $assetsDirectory 'Wide310x150Logo.png') -Width 310 -Height 150
 
-$manifestTemplate = Get-Content -LiteralPath (Join-Path $projectRoot 'packaging/msix/Package.appxmanifest.template') -Raw
-$identityName = [System.Security.SecurityElement]::Escape([string]$configuration.IdentityName)
-$publisher = [System.Security.SecurityElement]::Escape([string]$configuration.Publisher)
-$publisherDisplayName = [System.Security.SecurityElement]::Escape([string]$configuration.PublisherDisplayName)
-$displayName = [System.Security.SecurityElement]::Escape([string]$configuration.DisplayName)
-$manifest = $manifestTemplate.Replace('__IDENTITY_NAME__', $identityName)
-$manifest = $manifest.Replace('__PUBLISHER__', $publisher)
-$manifest = $manifest.Replace('__PUBLISHER_DISPLAY_NAME__', $publisherDisplayName)
-$manifest = $manifest.Replace('__DISPLAY_NAME__', $displayName)
-$manifest = $manifest.Replace('__VERSION__', $packageVersion)
 Set-Content -LiteralPath (Join-Path $layoutDirectory 'AppxManifest.xml') -Value $manifest -Encoding utf8NoBOM
+$definition | ConvertTo-Json -Depth 20 | Set-Content -LiteralPath (Join-Path $layoutDirectory 'tool.json') -Encoding utf8NoBOM
 
 $makeAppx = Find-WindowsSdkTool -Name 'MakeAppx.exe'
 & $makeAppx pack /d $layoutDirectory /p $packagePath /o

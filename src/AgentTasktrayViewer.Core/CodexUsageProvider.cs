@@ -80,7 +80,7 @@ public sealed class CodexUsageProvider : IUsageProvider
                 method = "initialize",
                 @params = new
                 {
-                    clientInfo = new { name = "AgentTasktrayViewer", version = "0.0.1" }
+                    clientInfo = new { name = "AgentTasktrayViewer", version = ProductVersion.Current }
                 }
             }, timeout.Token);
             await SendAsync(process, new { jsonrpc = "2.0", method = "initialized", @params = new { } }, timeout.Token);

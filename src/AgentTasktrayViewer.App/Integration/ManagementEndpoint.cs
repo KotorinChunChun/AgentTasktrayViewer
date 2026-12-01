@@ -81,11 +81,11 @@ internal sealed class ManagementEndpoint : IDisposable
                         catch (Exception) { result = "failed"; detail = "UI操作を完了できませんでした。"; applied.TrySetResult(false); }
                     }));
                     var uiReady = await applied.Task.WaitAsync(deadline.Token);
-                    var version = System.Reflection.Assembly.GetEntryAssembly()?.GetName().Version;
+                    var version = AgentTasktrayViewer.Core.ProductVersion.Current;
                     var capabilities = shortcuts == null ? new[] { "status", "show", "stop" } : new[] { "status", "show", "stop", "shortcuts" };
                     await writer.WriteLineAsync(JsonSerializer.Serialize(new {
                         protocolVersion = 2, requestId, pid = Environment.ProcessId, ready = uiReady,
-                        version = version == null ? null : $"{version.Major}.{version.Minor}.{version.Build}",
+                        version,
                         launchOrigin = LaunchOrigin, capabilities, result, detail, shortcuts = keyState
                     }));
                     // 終了要求の受理を返してから、既存の正常終了へ渡す。完了はクライアントがプロセスで確認する。
