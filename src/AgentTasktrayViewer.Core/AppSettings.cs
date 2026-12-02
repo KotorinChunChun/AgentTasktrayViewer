@@ -19,6 +19,11 @@ public sealed class AppSettings
     public bool PauseWhenInactive { get; set; } = true;
     public bool StartWithWindows { get; set; }
     public bool ClaudeIntegrationEnabled { get; set; }
+    public bool ShowAntigravity { get; set; } = true;
+    public bool CombinedTrayIcon { get; set; }
+    public int? NotifyUsedPercent { get; set; }
+    public bool NotifyReset { get; set; }
+    public bool KeepQuotaHistory { get; set; }
 
     [JsonConverter(typeof(JsonStringEnumConverter))]
     public TrayIconVisualStyle IconVisualStyle { get; set; } = TrayIconVisualStyle.ColoredText;
@@ -30,6 +35,7 @@ public sealed class AppSettings
 
     public void Normalize()
     {
+        if (NotifyUsedPercent is < 1 or > 100) NotifyUsedPercent = null;
         if (!new[] { 1, 3, 5, 10 }.Contains(UpdateIntervalMinutes))
         {
             UpdateIntervalMinutes = 5;

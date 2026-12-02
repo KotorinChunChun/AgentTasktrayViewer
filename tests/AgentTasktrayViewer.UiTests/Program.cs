@@ -31,7 +31,17 @@ internal static class Program
             Item("今すぐ更新").PerformClick();
             // 使用量と診断は架空の固定応答。CLIやネットワークを呼ばない。
             var visibility = Item("表示するアイコン").DropDownItems.OfType<ToolStripMenuItem>().ToArray();
-            Check(visibility.Length == 4, "4枠の表示切替");
+            Check(visibility.Length == 5, "従来の4枠とAntigravityの表示切替");
+            Item("集約アイコンで表示").PerformClick();
+            Check(manager.Load().CombinedTrayIcon, "集約アイコンへの切替");
+            Item("利用枠一覧").PerformClick();
+            var quotas = Application.OpenForms.Cast<Form>().Single(form => form.Text.Contains("利用枠一覧"));
+            var list = quotas.Controls.OfType<SplitContainer>().Single().Panel1.Controls.OfType<ListView>().Single();
+            Check(list.Items.Cast<ListViewItem>().Any(row => row.Text.Contains("gemini-weekly") &&
+                row.SubItems[1].Text.Contains("15%") && row.SubItems[2].Text.Contains("あと")), "Geminiの残量とリセットまでの時間");
+            Check(list.Items.Cast<ListViewItem>().Any(row => row.Text == "Claude 5時間" &&
+                row.SubItems[3].Text.Contains("受信待ち")), "未受信の状態表示");
+            quotas.Close();
             visibility[0].PerformClick();
             Check(!manager.Load().ShowCodexFiveHour, "表示OFFの専用設定保存");
             visibility[0].PerformClick();

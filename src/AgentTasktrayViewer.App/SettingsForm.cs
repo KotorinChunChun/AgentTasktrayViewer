@@ -38,7 +38,7 @@ internal sealed class SettingsForm : Form
             RowCount = 8
         };
         layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 120));
+        layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 146));
         layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
@@ -66,7 +66,8 @@ internal sealed class SettingsForm : Form
             CreateVisibilityCheck("Codex 5時間", TrayIconKind.CodexFiveHour),
             CreateVisibilityCheck("Codex 週間", TrayIconKind.CodexWeekly),
             CreateVisibilityCheck("Claude 5時間", TrayIconKind.ClaudeFiveHour),
-            CreateVisibilityCheck("Claude 週間", TrayIconKind.ClaudeWeekly)
+            CreateVisibilityCheck("Claude 週間", TrayIconKind.ClaudeWeekly),
+            CreateVisibilityCheck("Antigravity", TrayIconKind.Antigravity)
         };
         checks.Controls.AddRange(_visibilityChecks);
         layout.Controls.Add(checks, 0, 1);
@@ -147,7 +148,7 @@ internal sealed class SettingsForm : Form
 
         layout.Controls.Add(new Label
         {
-            Text = "変更はトレイアイコンへすぐに反映されます。4つとも非表示にすると、この設定画面を開くアプリアイコンを表示します。",
+            Text = "すべて非表示にすると、設定を開くアイコンを表示します。",
             AutoSize = true,
             MaximumSize = new Size(380, 0)
         }, 0, 6);

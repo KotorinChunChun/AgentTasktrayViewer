@@ -18,7 +18,9 @@ public static class ClaudeStatusLineParser
         try
         {
             using JsonDocument document = JsonDocument.Parse(json);
-            if (!document.RootElement.TryGetProperty("rate_limits", out JsonElement limits))
+            if (document.RootElement.ValueKind != JsonValueKind.Object ||
+                !document.RootElement.TryGetProperty("rate_limits", out JsonElement limits) ||
+                limits.ValueKind != JsonValueKind.Object)
             {
                 return null;
             }
@@ -38,15 +40,17 @@ public static class ClaudeStatusLineParser
 
     private static ClaudeRateLimitCacheEntry? ReadEntry(JsonElement limits, string name)
     {
-        if (!limits.TryGetProperty(name, out JsonElement value) ||
+        if (!limits.TryGetProperty(name, out JsonElement value) || value.ValueKind != JsonValueKind.Object ||
             !value.TryGetProperty("used_percentage", out JsonElement used) ||
-            !used.TryGetDouble(out double usedPercentage))
+            used.ValueKind != JsonValueKind.Number || !used.TryGetDouble(out double usedPercentage) ||
+            !double.IsFinite(usedPercentage))
         {
             return null;
         }
 
         long? resetsAt = value.TryGetProperty("resets_at", out JsonElement reset) &&
-                         reset.TryGetInt64(out long resetValue)
+                         reset.ValueKind == JsonValueKind.Number && reset.TryGetInt64(out long resetValue) &&
+                         resetValue is >= -62135596800 and <= 253402300799
             ? resetValue
             : null;
         return new ClaudeRateLimitCacheEntry(Math.Clamp(usedPercentage, 0d, 100d), resetsAt);

@@ -30,7 +30,8 @@ internal static class IconFactory
         UsageWindow window,
         Color serviceColor,
         TrayIconVisualStyle visualStyle,
-        string fontFamilyName)
+        string fontFamilyName,
+        bool stale = false)
     {
         using var bitmap = new Bitmap(32, 32, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
         using (Graphics graphics = Graphics.FromImage(bitmap))
@@ -41,7 +42,7 @@ internal static class IconFactory
             graphics.Clear(Color.Transparent);
 
             bool coloredBackground = visualStyle == TrayIconVisualStyle.ColoredBackground;
-            bool warning = window.IsAvailable && window.UsedPercent >= 70;
+            bool warning = window.HasPercentage && !stale && window.UsedPercent >= 70;
             float borderWidth = window.IsAvailable && window.UsedPercent >= 90 ? 3f : 2f;
             RectangleF textBounds;
 
@@ -66,7 +67,8 @@ internal static class IconFactory
                 textBounds = RectangleF.Inflate(new RectangleF(0, 0, 32, 32), -inset, -inset);
             }
 
-            string label = window.IsAvailable ? $"{Math.Round(window.RemainingPercent):0}" : "?";
+            string label = window.HasPercentage ? $"{Math.Round(window.RemainingPercent):0}" :
+                window.RemainingAmount is not null ? "#" : "?";
             Color textColor = coloredBackground
                 ? Color.White
                 : window.IsAvailable ? serviceColor : Color.FromArgb(105, 105, 105);

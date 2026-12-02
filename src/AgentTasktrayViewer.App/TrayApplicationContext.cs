@@ -10,6 +10,12 @@ internal sealed class TrayApplicationContext : ApplicationContext
     private readonly CodexExecutableLocator _codexExecutableLocator = new();
     private readonly CodexUsageProvider _codexProvider;
     private readonly ClaudeUsageProvider _claudeProvider;
+    private readonly AntigravityQuota _antigravity;
+    private readonly ClaudeIntegrationManager _antigravityIntegration = new(antigravity: true);
+    private readonly QuotaHistory _history;
+    private readonly QuotaAlerts _alerts = new();
+    private readonly Dictionary<string, UsageWindow> _latest = new();
+    private QuotaListForm? _quotaForm;
     private readonly ClaudeCliLocator _claudeCliLocator = new();
     private readonly ClaudeIntegrationManager _claudeIntegration = new();
     private readonly StartupManager _startupManager = new();
@@ -57,8 +63,12 @@ internal sealed class TrayApplicationContext : ApplicationContext
         _codexProvider = new CodexUsageProvider(_codexExecutableLocator);
         _uiContext = SynchronizationContext.Current ?? new WindowsFormsSynchronizationContext();
         _claudeProvider = new ClaudeUsageProvider(_settingsManager.ApplicationDataDirectory);
+        _antigravity = new AntigravityQuota(_settingsManager.ApplicationDataDirectory);
+        _history = new QuotaHistory(_settingsManager.ApplicationDataDirectory);
         _iconManager = new TrayIconManager(_settings, publishIcons: !_isolatedTest);
         _iconManager.SettingsIcon.Click += (_, _) => OpenSettings();
+        _iconManager.CombinedIcon.MouseClick += (_, e) => { if (e.Button == MouseButtons.Left) OpenQuotas(); };
+        _iconManager.AntigravityIcon.MouseClick += (_, e) => { if (e.Button == MouseButtons.Left) OpenQuotas(); };
         _iconManager.VisibilityChanged += OnVisibilityChanged;
 
         ContextMenuStrip menu = BuildMenu(out _pauseMenuItem, out _startWithWindowsMenuItem);
@@ -66,7 +76,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
         if (_isolatedTest)
         {
             foreach (ToolStripItem item in menu.Items)
-                if (item.Text is "Windows起動時に開始" or "Claude Code連携" || item.Text?.EndsWith("を開く") == true)
+                if (item.Text is "Windows起動時に開始" or "Claude Code連携" or "Antigravity連携" || item.Text?.EndsWith("を開く") == true)
                     item.Enabled = false;
         }
         _iconManager.AttachMenu(menu);
@@ -78,7 +88,13 @@ internal sealed class TrayApplicationContext : ApplicationContext
         if (!options.Passive) _updateTimer.Start();
 
         _activityTimer = new System.Windows.Forms.Timer { Interval = 15_000 };
-        _activityTimer.Tick += (_, _) => CheckActivity();
+        _activityTimer.Tick += (_, _) =>
+        {
+            CheckActivity();
+            _iconManager.RefreshFreshness();
+            _quotaForm?.Render();
+            PruneHistory();
+        };
         if (!options.Passive) _activityTimer.Start();
 
         if (!options.Passive) _ipcServer.Start(OnClaudeUsageNotificationAsync);
@@ -89,6 +105,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
             () => Application.OpenForms.Cast<Form>().Any(form => form.Visible && form.Modal)
                 ? "ダイアログを閉じてから停止してください。" : null);
         if (!options.Hidden) OpenSettings();
+        PruneHistory();
         if (!options.Passive) _ = InitializeAsync();
     }
 
@@ -103,6 +120,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
         _management?.Dispose();
         _managementDispatcher.Dispose();
         _settingsForm?.Close();
+        _quotaForm?.Close();
         _updateTimer.Stop();
         _activityTimer.Stop();
         _ipcServer.Dispose();
@@ -134,6 +152,13 @@ internal sealed class TrayApplicationContext : ApplicationContext
             new ToolStripMenuItem("Claude") { DropDownItems = { claudeFiveHourStatus, claudeWeeklyStatus } },
             new ToolStripSeparator()
         });
+        var quotas = new ToolStripMenuItem("利用枠一覧");
+        quotas.Click += (_, _) => OpenQuotas();
+        menu.Items.Insert(0, quotas);
+        var antigravity = new ToolStripMenuItem("Antigravity");
+        antigravity.DropDownItems.Add("受信待ち").Enabled = false;
+        antigravity.DropDownOpening += (_, _) => RefreshAntigravityMenu(antigravity);
+        menu.Items.Insert(3, antigravity);
 
         menu.Items.Add(BuildDiagnosticsMenu());
 
@@ -149,7 +174,17 @@ internal sealed class TrayApplicationContext : ApplicationContext
         AddVisibilityItem(visibility, "Codex 週間", TrayIconKind.CodexWeekly);
         AddVisibilityItem(visibility, "Claude 5時間", TrayIconKind.ClaudeFiveHour);
         AddVisibilityItem(visibility, "Claude 週間", TrayIconKind.ClaudeWeekly);
+        AddVisibilityItem(visibility, "Antigravity", TrayIconKind.Antigravity);
         menu.Items.Add(visibility);
+        var combined = new ToolStripMenuItem("集約アイコンで表示") { CheckOnClick = true, Checked = _settings.CombinedTrayIcon };
+        combined.Click += (_, _) =>
+        {
+            _settings.CombinedTrayIcon = combined.Checked;
+            _settingsManager.Save(_settings);
+            _iconManager.ApplyVisibility(_settings);
+        };
+        menu.Items.Add(combined);
+        menu.Items.Add(BuildTrackingMenu());
 
         var visualStyle = new ToolStripMenuItem("アイコンスタイル");
         AddVisualStyleItem(visualStyle, "背景色版", TrayIconVisualStyle.ColoredBackground);
@@ -215,6 +250,18 @@ internal sealed class TrayApplicationContext : ApplicationContext
                 CreateClaudeUnconfigureItem()
             }
         });
+        var antigravityIntegration = new ToolStripMenuItem("Antigravity連携");
+        var antigravityStatus = new ToolStripMenuItem { Enabled = false };
+        antigravityIntegration.DropDownItems.Add(antigravityStatus);
+        var configure = new ToolStripMenuItem("連携を設定");
+        configure.Click += (_, _) => ChangeAntigravityIntegration(true);
+        var unconfigure = new ToolStripMenuItem("連携を解除");
+        unconfigure.Click += (_, _) => ChangeAntigravityIntegration(false);
+        antigravityIntegration.DropDownItems.AddRange([configure, unconfigure,
+            CreateBrowserItem("Antigravity CLIの連携案内を開く", "https://antigravity.google/docs/cli/statusline/")]);
+        antigravityIntegration.DropDownOpening += (_, _) =>
+            antigravityStatus.Text = FormatIntegrationStatus(_antigravityIntegration.GetStatus());
+        menu.Items.Add(antigravityIntegration);
         menu.Opening += (_, _) =>
         {
             if (_isolatedTest) return;
@@ -255,6 +302,86 @@ internal sealed class TrayApplicationContext : ApplicationContext
             _iconManager.RefreshStatusText();
         };
         return menu;
+    }
+
+    private void RefreshAntigravityMenu(ToolStripMenuItem menu)
+    {
+        foreach (ToolStripItem item in menu.DropDownItems.Cast<ToolStripItem>().ToArray()) item.Dispose();
+        var windows = _latest.Values.Where(window => window.Provider == UsageProvider.Antigravity).ToArray();
+        if (windows.Length == 0) menu.DropDownItems.Add("受信待ち").Enabled = false;
+        foreach (var window in windows)
+            menu.DropDownItems.Add(TrayIconManager.Describe(window, _settings.UpdateInterval)).Enabled = false;
+    }
+
+    private void ChangeAntigravityIntegration(bool enable)
+    {
+        string path = Environment.ProcessPath!;
+        bool applied = enable ? _antigravityIntegration.Configure(path) : _antigravityIntegration.Unconfigure(path);
+        string message = applied
+            ? enable ? "Antigravity CLIを起動し、必要に応じて /usage で更新してください。" : "Antigravityの連携を解除しました。"
+            : "設定を変更できませんでした。既存のstatusLineがある場合は、連携案内を参照してください。";
+        MessageBox.Show(message, WindowTitle.Create("Antigravity連携"));
+    }
+
+    private ToolStripMenuItem BuildTrackingMenu()
+    {
+        var menu = new ToolStripMenuItem("通知・履歴");
+        var threshold = new ToolStripMenuItem("使用率の通知");
+        foreach (int? percent in new int?[] { null, 70, 80, 90, 95 })
+        {
+            var item = new ToolStripMenuItem(percent is null ? "OFF" : $"{percent}%") { Tag = percent };
+            item.Click += (_, _) =>
+            {
+                _settings.NotifyUsedPercent = percent;
+                _alerts.Reset();
+                _settingsManager.Save(_settings);
+            };
+            threshold.DropDownItems.Add(item);
+        }
+        threshold.DropDownOpening += (_, _) =>
+        {
+            foreach (ToolStripMenuItem item in threshold.DropDownItems)
+                item.Checked = (int?)item.Tag == _settings.NotifyUsedPercent;
+        };
+        var reset = new ToolStripMenuItem("リセットの通知") { CheckOnClick = true, Checked = _settings.NotifyReset };
+        reset.Click += (_, _) =>
+        {
+            _settings.NotifyReset = reset.Checked;
+            _alerts.Reset();
+            _settingsManager.Save(_settings);
+        };
+        var history = new ToolStripMenuItem("残量履歴を保存（14日間）")
+            { CheckOnClick = true, Checked = _settings.KeepQuotaHistory };
+        history.Click += (_, _) =>
+        {
+            _settings.KeepQuotaHistory = history.Checked;
+            _settingsManager.Save(_settings);
+            _quotaForm?.Render();
+        };
+        var clear = new ToolStripMenuItem("履歴を削除");
+        clear.Click += (_, _) =>
+        {
+            if (MessageBox.Show("保存した残量履歴を削除しますか？", WindowTitle.Create("履歴"),
+                    MessageBoxButtons.YesNo) != DialogResult.Yes) return;
+            try { _history.Clear(); _quotaForm?.Render(); }
+            catch (IOException) { MessageBox.Show("履歴を削除できませんでした。", WindowTitle.Create("履歴")); }
+            catch (UnauthorizedAccessException) { MessageBox.Show("履歴を削除できませんでした。", WindowTitle.Create("履歴")); }
+        };
+        menu.DropDownItems.AddRange([threshold, reset, history, clear]);
+        return menu;
+    }
+
+    private void OpenQuotas()
+    {
+        if (_quotaForm is null || _quotaForm.IsDisposed)
+        {
+            _quotaForm = new QuotaListForm(() => _latest.Values.ToArray(),
+                () => _settings.KeepQuotaHistory ? _history.Read(DateTimeOffset.Now) : [], _settings);
+            _quotaForm.Show();
+        }
+        _quotaForm.Render();
+        _quotaForm.WindowState = FormWindowState.Normal;
+        _quotaForm.Activate();
     }
 
     private void AddVisualStyleItem(ToolStripMenuItem parent, string text, TrayIconVisualStyle visualStyle)
@@ -342,11 +469,26 @@ internal sealed class TrayApplicationContext : ApplicationContext
         item.Click += (_, _) =>
         {
             string executablePath = Environment.ProcessPath ?? "AgentTasktrayViewer.exe";
-            if (_claudeIntegration.Configure(executablePath))
+            string? approved = null;
+            if (_claudeIntegration.GetStatus() == ClaudeIntegrationStatus.ExistingStatusLinePreserved)
+            {
+                var preview = _claudeIntegration.Preview(executablePath);
+                if (preview is null)
+                {
+                    MessageBox.Show("引数のない単一EXEのみ、このメニューで併用できます。利用者ガイドの手動連携を参照してください。",
+                        WindowTitle.Create("Claude Code連携"));
+                    return;
+                }
+                if (MessageBox.Show($"変更前\n{preview.Value.Before}\n\n変更後\n{preview.Value.After}",
+                        WindowTitle.Create("Claude Code連携の確認"), MessageBoxButtons.OKCancel) != DialogResult.OK) return;
+                approved = preview.Value.Before;
+            }
+            if (_claudeIntegration.Configure(executablePath, approved))
             {
                 _settings.ClaudeIntegrationEnabled = true;
                 _settingsManager.Save(_settings);
             }
+            else MessageBox.Show("連携設定を変更できませんでした。", WindowTitle.Create("Claude Code連携"));
         };
         return item;
     }
@@ -583,12 +725,14 @@ internal sealed class TrayApplicationContext : ApplicationContext
     {
         if (_isolatedTest)
         {
-            var stamp = new DateTimeOffset(2026, 11, 8, 12, 0, 0, TimeSpan.FromHours(9));
+            var stamp = DateTimeOffset.Now;
             ApplyWindows(new[] {
                 UsageWindow.Available(UsageProvider.Codex, UsageWindowType.FiveHour, 25, stamp.AddHours(5), stamp),
                 UsageWindow.Available(UsageProvider.Codex, UsageWindowType.Weekly, 60, stamp.AddDays(7), stamp),
                 UsageWindow.Unavailable(UsageProvider.Claude, UsageWindowType.FiveHour, stamp),
-                UsageWindow.Unavailable(UsageProvider.Claude, UsageWindowType.Weekly, stamp) });
+                UsageWindow.Unavailable(UsageProvider.Claude, UsageWindowType.Weekly, stamp),
+                new UsageWindow(UsageProvider.Antigravity, UsageWindowType.ModelQuota,
+                    85, stamp.AddHours(12), stamp, true, Bucket: "gemini-weekly") });
             return;
         }
         if (!await _updateGate.WaitAsync(0, _shutdown.Token))
@@ -599,10 +743,12 @@ internal sealed class TrayApplicationContext : ApplicationContext
         {
             IReadOnlyList<UsageWindow> codex = await _codexProvider.GetUsageAsync(_shutdown.Token);
             _codexDataAvailable = codex.Any(window => window.IsAvailable);
-            ApplyWindows(codex);
-            IReadOnlyList<UsageWindow> claude = _claudeProvider.LoadCachedUsage();
-            _claudeDataAvailable = claude.Any(window => window.IsAvailable);
-            ApplyWindows(claude);
+            if (_isExiting) return;
+            ApplyWindows(new[] { UsageWindowType.FiveHour, UsageWindowType.Weekly }.Select(type =>
+                codex.FirstOrDefault(window => window.WindowType == type && window.IsAvailable) ??
+                ((_latest.GetValueOrDefault($"Codex/{type}/") ?? UsageWindow.Unavailable(UsageProvider.Codex, type))
+                    with { UpdateFailed = true })));
+            RefreshReceivedQuotas();
         }
         catch (OperationCanceledException) when (_shutdown.IsCancellationRequested)
         {
@@ -622,6 +768,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
             return;
         }
         await UpdateAllAsync();
+        if (!_isExiting) UpdateProviderDiagnostics(false);
     }
 
     private void CheckActivity()
@@ -648,7 +795,8 @@ internal sealed class TrayApplicationContext : ApplicationContext
         {
             if (!_isExiting)
             {
-                ApplyWindows(_claudeProvider.LoadCachedUsage());
+                RefreshReceivedQuotas();
+                UpdateProviderDiagnostics(false);
             }
         }, null);
         await Task.CompletedTask;
@@ -656,10 +804,52 @@ internal sealed class TrayApplicationContext : ApplicationContext
 
     private void ApplyWindows(IEnumerable<UsageWindow> windows)
     {
-        foreach (UsageWindow window in windows)
+        var batch = windows.ToArray();
+        var now = DateTimeOffset.Now;
+        foreach (UsageWindow window in batch)
         {
-            _iconManager.Update(window);
+            _latest[window.Key] = window;
+            if (window.Provider != UsageProvider.Antigravity) _iconManager.Update(window);
+            if ((_settings.NotifyUsedPercent is not null || _settings.NotifyReset) && !_isolatedTest &&
+                _alerts.Observe(window, _settings, now) is { } notice)
+                _iconManager.ShowWarning(window.Provider, TrayIconManager.NameOf(window), notice);
         }
+        if (_settings.KeepQuotaHistory)
+        {
+            try { _history.Record(batch.Where(window => !window.IsStale(now, _settings.UpdateInterval)), now); }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+        }
+        var antigravity = _latest.Values.Where(window => window.Provider == UsageProvider.Antigravity)
+            .OrderByDescending(window => window.HasPercentage && !window.IsStale(now, _settings.UpdateInterval))
+            .ThenByDescending(window => window.HasPercentage).ThenByDescending(window => window.UsedPercent).FirstOrDefault();
+        _iconManager.Update(antigravity ?? UsageWindow.Unavailable(UsageProvider.Antigravity, UsageWindowType.ModelQuota));
+        _iconManager.RefreshFreshness();
         _iconManager.RefreshStatusText();
+        _quotaForm?.Render();
+    }
+
+    private void RefreshReceivedQuotas()
+    {
+        var claude = _claudeProvider.LoadCachedUsage();
+        _claudeDataAvailable = claude.Any(window => window.IsAvailable);
+        var antigravity = _antigravity.Load();
+        if (antigravity.Count > 0)
+            foreach (string key in _latest.Values.Where(window => window.Provider == UsageProvider.Antigravity)
+                         .Select(window => window.Key).ToArray())
+                _latest.Remove(key);
+        ApplyWindows(claude.Concat(antigravity));
+    }
+
+    private DateTimeOffset _lastHistoryPrune;
+    private void PruneHistory()
+    {
+        var now = DateTimeOffset.Now;
+        if (now - _lastHistoryPrune < TimeSpan.FromHours(1)) return;
+        _lastHistoryPrune = now;
+        try { _history.Prune(now); }
+        catch (IOException) { }
+        catch (UnauthorizedAccessException) { }
+        catch (System.Text.Json.JsonException) { }
     }
 }

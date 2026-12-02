@@ -3,13 +3,15 @@ namespace AgentTasktrayViewer.Core;
 public enum UsageProvider
 {
     Codex,
-    Claude
+    Claude,
+    Antigravity
 }
 
 public enum UsageWindowType
 {
     FiveHour,
-    Weekly
+    Weekly,
+    ModelQuota
 }
 
 public sealed record UsageWindow(
@@ -19,8 +21,17 @@ public sealed record UsageWindow(
     DateTimeOffset? ResetsAt,
     DateTimeOffset LastUpdatedAt,
     bool IsAvailable,
-    int? WindowDurationMinutes = null)
+    int? WindowDurationMinutes = null,
+    string? Bucket = null,
+    double? RemainingAmount = null,
+    bool UpdateFailed = false)
 {
+    public bool HasPercentage => IsAvailable && RemainingAmount is null;
+    public string Key => $"{Provider}/{WindowType}/{Bucket}";
+    public bool IsStale(DateTimeOffset now, TimeSpan interval) => IsAvailable &&
+        (UpdateFailed || ResetsAt <= now || now - LastUpdatedAt >
+            (Provider == UsageProvider.Codex ? interval * 2 : TimeSpan.FromMinutes(30)));
+
     public double RemainingPercent => Math.Clamp(100d - UsedPercent, 0d, 100d);
 
     public static UsageWindow Unavailable(
