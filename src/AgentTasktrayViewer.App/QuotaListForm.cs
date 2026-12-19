@@ -65,7 +65,7 @@ internal sealed class QuotaListForm : Form
             {
                 var pace = window.IsStale(now, _settings.UpdateInterval) ? null : QuotaHistory.Pace(window, samples);
                 var row = new ListViewItem([
-                    TrayIconManager.NameOf(window), TrayIconManager.Balance(window), TrayIconManager.FormatReset(window.ResetsAt),
+                    TrayIconManager.NameOf(window), QuotaDisplay.Balance(window), TrayIconManager.FormatReset(window.ResetsAt),
                     TrayIconManager.Freshness(window, _settings.UpdateInterval),
                     pace is double rate ? $"1時間に {rate:0.#} ポイント" : "—"
                 ]) { Name = window.Key };

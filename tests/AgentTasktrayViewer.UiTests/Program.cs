@@ -22,6 +22,22 @@ internal static class Program
         void Check(bool ok, string why) { if (!ok) throw new Exception(why); checks++; }
         try
         {
+            foreach (var (remaining, label, used) in new[]
+            {
+                (0d, "0", "100"), (0.1, "<1", ">99"), (0.5, "<1", ">99"), (1d, "1", "99"),
+                (74.5, "75", "25"), (99d, "99", "1"), (99.9, ">99", "<1"), (100d, "100", "0")
+            })
+            {
+                var window = UsageWindow.Available(UsageProvider.Codex, UsageWindowType.FiveHour, 100 - remaining, null);
+                Check(QuotaDisplay.IconLabel(window) == label &&
+                    TrayIconManager.Describe(window, TimeSpan.FromMinutes(1)).Contains($"残り{label}%（{used}%使用）"),
+                    $"残量 {remaining}% のアイコンと使用率");
+                using var icon = IconFactory.Create(window, Color.Blue, TrayIconVisualStyle.ColoredBackground, "Segoe UI");
+            }
+            var unknown = UsageWindow.Unavailable(UsageProvider.Antigravity, UsageWindowType.ModelQuota);
+            var count = unknown with { IsAvailable = true, RemainingAmount = 7 };
+            Check(QuotaDisplay.IconLabel(unknown) == "?" && QuotaDisplay.IconLabel(count) == "#" &&
+                QuotaDisplay.Balance(count) == "残数 7", "未受信と残数を割合に変換しない");
             using var context = new TrayApplicationContext(new(true, root, true), isolatedTest: true);
             var menu = context.TestMenu;
             ToolStripMenuItem Item(string name) => menu.Items.OfType<ToolStripMenuItem>().Single(i => i.Text == name);

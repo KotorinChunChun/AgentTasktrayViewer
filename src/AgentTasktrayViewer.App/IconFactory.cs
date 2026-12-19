@@ -67,8 +67,7 @@ internal static class IconFactory
                 textBounds = RectangleF.Inflate(new RectangleF(0, 0, 32, 32), -inset, -inset);
             }
 
-            string label = window.HasPercentage ? $"{Math.Round(window.RemainingPercent):0}" :
-                window.RemainingAmount is not null ? "#" : "?";
+            string label = QuotaDisplay.IconLabel(window);
             Color textColor = coloredBackground
                 ? Color.White
                 : window.IsAvailable ? serviceColor : Color.FromArgb(105, 105, 105);

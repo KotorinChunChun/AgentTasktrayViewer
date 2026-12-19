@@ -271,15 +271,12 @@ internal sealed class TrayIconManager : IDisposable
     }
 
     private string BuildToolTip(UsageWindow window) =>
-        $"{Freshness(window, _settings.UpdateInterval)} / {NameOf(window)} / {Balance(window)}";
+        $"{Freshness(window, _settings.UpdateInterval)} / {NameOf(window)} / {QuotaDisplay.Balance(window)}";
 
     internal static string Describe(UsageWindow window, TimeSpan interval) =>
-        $"{NameOf(window)}  {Balance(window)}  {FormatReset(window.ResetsAt)}  {Freshness(window, interval)}";
+        $"{NameOf(window)}  {QuotaDisplay.Balance(window)}  {FormatReset(window.ResetsAt)}  {Freshness(window, interval)}";
 
     internal static string NameOf(UsageWindow window) => DisplayName(ToKind(window.Provider, window.WindowType), window);
-
-    internal static string Balance(UsageWindow window) => window.RemainingAmount is double amount
-        ? $"残数 {amount:0.##}" : $"残り{DisplayPercent(window)}%（{DisplayUsed(window)}%使用）";
 
     internal static string Freshness(UsageWindow window, TimeSpan interval)
     {
@@ -292,8 +289,6 @@ internal sealed class TrayIconManager : IDisposable
         return $"{prefix}最終{(window.Provider == UsageProvider.Codex ? "取得" : "受信")} {last}";
     }
 
-    private static string DisplayPercent(UsageWindow window) => window.IsAvailable ? $"{Math.Round(window.RemainingPercent, MidpointRounding.AwayFromZero):0}" : "?";
-    private static string DisplayUsed(UsageWindow window) => window.IsAvailable ? $"{Math.Round(window.UsedPercent, MidpointRounding.AwayFromZero):0}" : "-";
     internal static string FormatReset(DateTimeOffset? value)
     {
         if (value is null) return "リセット不明";
