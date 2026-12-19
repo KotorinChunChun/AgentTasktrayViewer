@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "agent-tasktray-viewer",
   "name": "AgentTasktrayViewer",
-  "version": "0.0.2",
+  "version": "0.0.3",
   "summary": "Codex・Claude Code・Antigravityの利用枠の残量をタスクトレイに表示する",
   "category": "AI、利用状況",
   "executable": "src/AgentTasktrayViewer.App/bin/Debug/net10.0-windows10.0.19041.0/AgentTasktrayViewer.exe",
