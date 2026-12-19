@@ -28,9 +28,9 @@ internal sealed class QuotaListForm : Form
         MinimumSize = new Size(540, 220);
         StartPosition = FormStartPosition.CenterScreen;
         _list.Columns.Add("利用枠", 235);
-        _list.Columns.Add("残量", 145);
-        _list.Columns.Add("リセット", 210);
-        _list.Columns.Add("更新状況", 220);
+        _list.Columns.Add("残量", 175);
+        _list.Columns.Add("最終取得・受信", 180);
+        _list.Columns.Add("リセット予定", 220);
         _list.Columns.Add("消費ペース（参考）", 170);
         _samples.Columns.Add("選択した枠の履歴（新しい順）", 240);
         _samples.Columns.Add("残量", 145);
@@ -63,10 +63,14 @@ internal sealed class QuotaListForm : Form
             _list.Items.Clear();
             foreach (var window in windows.OrderBy(x => x.Provider).ThenBy(x => x.WindowType).ThenBy(x => x.Bucket))
             {
-                var pace = window.IsStale(now, _settings.UpdateInterval) ? null : QuotaHistory.Pace(window, samples);
+                bool stale = window.IsStale(now, _settings.UpdateInterval);
+                var pace = stale ? null : QuotaHistory.Pace(window, samples);
+                string balance = !window.IsAvailable ? "—" : !stale ? QuotaDisplay.Balance(window) :
+                    window.HasPercentage ? $"前回値 {QuotaDisplay.IconLabel(window)}%" : $"前回値 {QuotaDisplay.Balance(window)}";
                 var row = new ListViewItem([
-                    TrayIconManager.NameOf(window), QuotaDisplay.Balance(window), TrayIconManager.FormatReset(window.ResetsAt),
-                    TrayIconManager.Freshness(window, _settings.UpdateInterval),
+                    TrayIconManager.NameOf(window), balance,
+                    QuotaDisplay.LastUpdate(window, _settings.UpdateInterval, now),
+                    QuotaDisplay.Reset(window.ResetsAt, now),
                     pace is double rate ? $"1時間に {rate:0.#} ポイント" : "—"
                 ]) { Name = window.Key };
                 _list.Items.Add(row);

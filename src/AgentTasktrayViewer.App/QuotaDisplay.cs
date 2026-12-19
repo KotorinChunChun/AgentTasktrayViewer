@@ -24,4 +24,32 @@ internal static class QuotaDisplay
         var (remaining, used) = Percentages(window.RemainingPercent);
         return $"残り{remaining}%（{used}%使用）";
     }
+
+    private static string Clock(DateTimeOffset time, DateTimeOffset now)
+    {
+        var local = time.ToLocalTime();
+        return local.ToString(local.Date == now.ToLocalTime().Date ? "HH:mm" : "M/d HH:mm");
+    }
+
+    internal static string LastUpdate(UsageWindow window, TimeSpan interval, DateTimeOffset now)
+    {
+        if (!window.IsAvailable)
+            return window.UpdateFailed ? "取得失敗" : window.Provider == UsageProvider.Codex ? "取得待ち" : "受信待ち";
+
+        var age = now - window.LastUpdatedAt;
+        string status = window.UpdateFailed ? "取得失敗" : window.IsStale(now, interval) ? "古い情報" :
+            age < TimeSpan.Zero ? "時刻ずれ" : age.TotalMinutes < 1 ? "1分未満前" : $"{(int)age.TotalMinutes}分前";
+        return $"{Clock(window.LastUpdatedAt, now)}（{status}）";
+    }
+
+    internal static string Reset(DateTimeOffset? value, DateTimeOffset now)
+    {
+        if (value is not { } reset) return "—";
+        string clock = Clock(reset, now);
+        if (reset <= now) return $"{clock}（経過・更新待ち）";
+        long minutes = (long)Math.Ceiling((reset - now).TotalMinutes);
+        string hours = minutes >= 60 ? $"{minutes / 60}時間" : "";
+        string rest = minutes % 60 == 0 ? "" : $"{minutes % 60}分";
+        return $"{clock}（あと{hours}{rest}）";
+    }
 }

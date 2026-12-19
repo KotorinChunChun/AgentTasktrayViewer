@@ -274,7 +274,7 @@ internal sealed class TrayIconManager : IDisposable
         $"{Freshness(window, _settings.UpdateInterval)} / {NameOf(window)} / {QuotaDisplay.Balance(window)}";
 
     internal static string Describe(UsageWindow window, TimeSpan interval) =>
-        $"{NameOf(window)}  {QuotaDisplay.Balance(window)}  {FormatReset(window.ResetsAt)}  {Freshness(window, interval)}";
+        $"{NameOf(window)}  {QuotaDisplay.Balance(window)}  {Freshness(window, interval)}  リセット予定 {QuotaDisplay.Reset(window.ResetsAt, DateTimeOffset.Now)}";
 
     internal static string NameOf(UsageWindow window) => DisplayName(ToKind(window.Provider, window.WindowType), window);
 
@@ -289,13 +289,6 @@ internal sealed class TrayIconManager : IDisposable
         return $"{prefix}最終{(window.Provider == UsageProvider.Codex ? "取得" : "受信")} {last}";
     }
 
-    internal static string FormatReset(DateTimeOffset? value)
-    {
-        if (value is null) return "リセット不明";
-        var remaining = value.Value - DateTimeOffset.Now;
-        return remaining <= TimeSpan.Zero ? "リセット時刻経過・次の更新待ち"
-            : $"あと {(int)remaining.TotalHours}時間{remaining.Minutes}分（{value.Value.ToLocalTime():M/d HH:mm}）";
-    }
     private static string DisplayName(TrayIconKind kind, UsageWindow? window = null) => kind switch
     {
         TrayIconKind.CodexFiveHour => "Codex 5時間",
