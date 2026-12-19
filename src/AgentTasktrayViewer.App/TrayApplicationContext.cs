@@ -49,6 +49,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
     private readonly bool _isolatedTest;
     internal ContextMenuStrip TestMenu { get; }
     internal SettingsForm? TestSettings => _settingsForm;
+    internal TrayIconManager TestIcons => _iconManager;
 
     public TrayApplicationContext(LaunchOptions options, bool isolatedTest = false)
     {
@@ -67,8 +68,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
         _history = new QuotaHistory(_settingsManager.ApplicationDataDirectory);
         _iconManager = new TrayIconManager(_settings, publishIcons: !_isolatedTest);
         _iconManager.SettingsIcon.Click += (_, _) => OpenSettings();
-        _iconManager.CombinedIcon.MouseClick += (_, e) => { if (e.Button == MouseButtons.Left) OpenQuotas(); };
-        _iconManager.AntigravityIcon.MouseClick += (_, e) => { if (e.Button == MouseButtons.Left) OpenQuotas(); };
+        _iconManager.QuotaRequested += OpenQuotas;
         _iconManager.VisibilityChanged += OnVisibilityChanged;
 
         ContextMenuStrip menu = BuildMenu(out _pauseMenuItem, out _startWithWindowsMenuItem);
@@ -371,16 +371,18 @@ internal sealed class TrayApplicationContext : ApplicationContext
         return menu;
     }
 
-    private void OpenQuotas()
+    private void OpenQuotas(string? key = null)
     {
         if (_quotaForm is null || _quotaForm.IsDisposed)
         {
             _quotaForm = new QuotaListForm(() => _latest.Values.ToArray(),
                 () => _settings.KeepQuotaHistory ? _history.Read(DateTimeOffset.Now) : [], _settings);
+            _quotaForm.FormClosed += (_, _) => _quotaForm = null;
             _quotaForm.Show();
         }
-        _quotaForm.Render();
-        _quotaForm.WindowState = FormWindowState.Normal;
+        if (_quotaForm.WindowState == FormWindowState.Minimized)
+            _quotaForm.WindowState = FormWindowState.Normal;
+        _quotaForm.Render(key);
         _quotaForm.Activate();
     }
 
@@ -731,6 +733,8 @@ internal sealed class TrayApplicationContext : ApplicationContext
                 UsageWindow.Available(UsageProvider.Codex, UsageWindowType.Weekly, 60, stamp.AddDays(7), stamp),
                 UsageWindow.Unavailable(UsageProvider.Claude, UsageWindowType.FiveHour, stamp),
                 UsageWindow.Unavailable(UsageProvider.Claude, UsageWindowType.Weekly, stamp),
+                new UsageWindow(UsageProvider.Antigravity, UsageWindowType.ModelQuota,
+                    10, stamp.AddHours(2), stamp, true, Bucket: "gemini-daily"),
                 new UsageWindow(UsageProvider.Antigravity, UsageWindowType.ModelQuota,
                     85, stamp.AddHours(12), stamp, true, Bucket: "gemini-weekly") });
             return;

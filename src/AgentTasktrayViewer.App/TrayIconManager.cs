@@ -71,6 +71,7 @@ internal sealed class TrayIconManager : IDisposable
         {
             _windows[kind] = UsageWindow.Unavailable(ToProvider(kind), ToWindowType(kind));
         }
+        foreach (var icon in AllIcons()) icon.MouseClick += OnQuotaMouseClick;
         ApplyVisibility(settings);
     }
 
@@ -83,6 +84,13 @@ internal sealed class TrayIconManager : IDisposable
     public NotifyIcon SettingsIcon { get; }
 
     public event EventHandler? VisibilityChanged;
+    public event Action<string>? QuotaRequested;
+
+    internal void OnQuotaMouseClick(object? sender, MouseEventArgs e)
+    {
+        if (e.Button == MouseButtons.Left && sender is NotifyIcon { Tag: string key })
+            QuotaRequested?.Invoke(key);
+    }
     public event EventHandler<VisibilityStateEventArgs>? VisibilityStateChanged;
     public event EventHandler<StatusTextEventArgs>? StatusTextChanged;
 
@@ -167,6 +175,7 @@ internal sealed class TrayIconManager : IDisposable
         icon.Icon = IconFactory.Create(window, stale ? Color.DimGray : color, _visualStyle, _fontFamilyName, stale);
         previous?.Dispose();
         icon.Text = tip.Length <= 63 ? tip : tip[..60] + "...";
+        icon.Tag = window.Key;
     }
 
     public void RefreshFreshness()
@@ -223,7 +232,7 @@ internal sealed class TrayIconManager : IDisposable
         var candidates = _windows.Where(pair => IsVisible(pair.Key)).ToArray();
         SettingsIcon.Visible = _publishIcons && candidates.Length == 0;
         CombinedIcon.Visible = _publishIcons && _settings.CombinedTrayIcon && candidates.Length > 0;
-        if (CombinedIcon.Visible)
+        if (_settings.CombinedTrayIcon && candidates.Length > 0)
         {
             var now = DateTimeOffset.Now;
             var chosen = candidates.OrderByDescending(x => x.Value.HasPercentage && !x.Value.IsStale(now, _settings.UpdateInterval))
@@ -238,9 +247,9 @@ internal sealed class TrayIconManager : IDisposable
         var icon = new NotifyIcon
         {
             Icon = IconFactory.Create(window, color, _visualStyle, _fontFamilyName),
-            Text = BuildToolTip(window)
+            Text = BuildToolTip(window),
+            Tag = window.Key
         };
-        icon.Click += (_, _) => { };
         return icon;
     }
 

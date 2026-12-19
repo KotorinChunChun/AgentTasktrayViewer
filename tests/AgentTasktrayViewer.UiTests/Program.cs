@@ -81,7 +81,58 @@ internal static class Program
             Check(list.Items.Cast<ListViewItem>().Any(row => row.Text == "Claude 5時間" &&
                 row.SubItems[1].Text == "—" && row.SubItems[2].Text == "受信待ち" && row.SubItems[3].Text == "—"),
                 "未受信時は架空の残量・時刻を表示しない");
+            var icons = context.TestIcons;
+            void ClickIcon(NotifyIcon icon, MouseButtons button = MouseButtons.Left) =>
+                icons.OnQuotaMouseClick(icon, new MouseEventArgs(button, 1, 0, 0, 0));
+            bool Selected(string name) => list.SelectedItems.Count == 1 && list.SelectedItems[0].Text == name &&
+                list.FocusedItem == list.SelectedItems[0];
+            var history = quotas.Controls.OfType<SplitContainer>().Single().Panel2.Controls.OfType<ListView>().Single();
+            var keepHistory = menu.Items.OfType<ToolStripMenuItem>().SelectMany(item =>
+                item.DropDownItems.OfType<ToolStripMenuItem>()).Single(item => item.Text == "残量履歴を保存（14日間）");
+            keepHistory.PerformClick();
+            Item("今すぐ更新").PerformClick();
+            ClickIcon(icons.CombinedIcon);
+            Check(Selected("Antigravity gemini-weekly") && history.Items.Count == 1 &&
+                history.Items[0].SubItems[1].Text == "15%", "集約アイコンから代表枠の履歴へ");
+            visibility[4].PerformClick();
+            ClickIcon(icons.CombinedIcon);
+            Check(Selected("Codex 週間") && history.Items[0].SubItems[1].Text == "40%", "集約対象の切替を反映");
+            visibility[4].PerformClick();
+            Item("集約アイコンで表示").PerformClick();
+            string historyFile = Path.Combine(manager.ApplicationDataDirectory, "quota-history.json");
+            var beforeHistory = File.ReadAllBytes(historyFile);
+            var beforeSettings = File.ReadAllBytes(manager.SettingsPath);
+            foreach (var (icon, name) in new[]
+            {
+                (icons.ClaudeWeeklyIcon, "Claude 週間"), (icons.ClaudeFiveHourIcon, "Claude 5時間"),
+                (icons.CodexWeeklyIcon, "Codex 週間"), (icons.CodexFiveHourIcon, "Codex 5時間"),
+                (icons.AntigravityIcon, "Antigravity gemini-weekly")
+            })
+            {
+                ClickIcon(icon);
+                Check(Selected(name) && icon.ContextMenuStrip == menu, $"{name} の行へ直接移動しメニューを維持");
+            }
+            Check(beforeHistory.SequenceEqual(File.ReadAllBytes(historyFile)) &&
+                beforeSettings.SequenceEqual(File.ReadAllBytes(manager.SettingsPath)), "左クリックで設定・履歴の内容を変更しない");
+            Item("今すぐ更新").PerformClick();
+            ClickIcon(icons.CodexFiveHourIcon, MouseButtons.Right);
+            Check(Selected("Antigravity gemini-weekly") && history.Items[0].SubItems[1].Text == "15%",
+                "定期描画相当の更新や右クリックで別枠に移らない");
             quotas.Close();
+            ClickIcon(icons.CodexWeeklyIcon);
+            using (var reopened = Application.OpenForms.OfType<QuotaListForm>().Single())
+            {
+                var split = reopened.Controls.OfType<SplitContainer>().Single();
+                list = split.Panel1.Controls.OfType<ListView>().Single();
+                history = split.Panel2.Controls.OfType<ListView>().Single();
+                Check(Selected("Codex 週間"), "閉じた一覧を指定枠で再表示");
+                reopened.Render("Antigravity/ModelQuota/removed");
+                reopened.Render();
+                Check(list.SelectedItems.Count == 0 && history.Items.Count == 0, "消えた枠の履歴を別枠で置き換えない");
+                reopened.Close();
+            }
+            keepHistory.PerformClick();
+            Item("集約アイコンで表示").PerformClick();
             visibility[0].PerformClick();
             Check(!manager.Load().ShowCodexFiveHour, "表示OFFの専用設定保存");
             visibility[0].PerformClick();

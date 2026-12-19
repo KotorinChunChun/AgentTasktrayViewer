@@ -9,7 +9,7 @@ internal sealed class QuotaListForm : Form
     private readonly AppSettings _settings;
     private readonly ListView _list = new()
     {
-        Dock = DockStyle.Fill, View = View.Details, FullRowSelect = true, HideSelection = false
+        Dock = DockStyle.Fill, View = View.Details, FullRowSelect = true, HideSelection = false, MultiSelect = false
     };
     private readonly ListView _samples = new()
     {
@@ -43,7 +43,7 @@ internal sealed class QuotaListForm : Form
         _list.SelectedIndexChanged += (_, _) => RenderSamples();
     }
 
-    public void Render()
+    public void Render(string? requestedKey = null)
     {
         var samples = _history();
         _currentSamples = samples;
@@ -56,7 +56,9 @@ internal sealed class QuotaListForm : Form
         if (!windows.Any(window => window.Provider == UsageProvider.Antigravity))
             windows.Add(UsageWindow.Unavailable(UsageProvider.Antigravity, UsageWindowType.ModelQuota));
 
-        string? selected = _list.SelectedItems.Count > 0 ? _list.SelectedItems[0].Name : null;
+        bool firstOpen = _list.Items.Count == 0 && requestedKey is null;
+        string? selected = requestedKey ?? (_list.SelectedItems.Count > 0 ? _list.SelectedItems[0].Name : null);
+        ListViewItem? target = null;
         _list.BeginUpdate();
         try
         {
@@ -74,13 +76,18 @@ internal sealed class QuotaListForm : Form
                     pace is double rate ? $"1時間に {rate:0.#} ポイント" : "—"
                 ]) { Name = window.Key };
                 _list.Items.Add(row);
-                row.Selected = row.Name == selected;
+                if (row.Name == selected || (firstOpen && target is null)) target = row;
             }
         }
         finally { _list.EndUpdate(); }
-        if (_list.SelectedItems.Count == 0 && _list.Items.Count > 0)
-            _list.Items[0].Selected = true;
-        RenderSamples();
+        if (target is not null)
+        {
+            target.Selected = true;
+            target.Focused = true;
+            if (requestedKey is not null) _list.Focus();
+            target.EnsureVisible();
+        }
+        else RenderSamples();
     }
 
     private void RenderSamples()
