@@ -4,6 +4,30 @@ using AgentTasktrayViewer.Core;
 
 internal static class Program
 {
+    [System.Runtime.InteropServices.DllImport("user32.dll", EntryPoint = "SendMessageW")]
+    private static extern nint SendMessage(nint handle, int message, nint wParam, nint lParam);
+
+    // 専用プロセスが所有する通知アイコンに限り、Explorerと同じマウス通知を送る。
+    private static void ClickPublishedIcon(NotifyIcon icon)
+    {
+        var type = typeof(NotifyIcon);
+        const System.Reflection.BindingFlags flags = System.Reflection.BindingFlags.NonPublic |
+            System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Static;
+        icon.Visible = true;
+        try
+        {
+            Application.DoEvents();
+            var window = (NativeWindow)type.GetField("_window", flags)!.GetValue(icon)!;
+            var id = (uint)type.GetField("_id", flags)!.GetValue(icon)!;
+            var message = (int)type.GetField("WM_TRAYMOUSEMESSAGE", flags)!.GetValue(null)!;
+            if (window.Handle == 0) throw new Exception("試験用アイコンの通知先がありません。");
+            SendMessage(window.Handle, message, (nint)id, 0x0201);
+            SendMessage(window.Handle, message, (nint)id, 0x0202);
+            Application.DoEvents();
+        }
+        finally { icon.Visible = false; }
+    }
+
     [STAThread]
     static int Main(string[] args)
     {
@@ -82,8 +106,12 @@ internal static class Program
                 row.SubItems[1].Text == "—" && row.SubItems[2].Text == "受信待ち" && row.SubItems[3].Text == "—"),
                 "未受信時は架空の残量・時刻を表示しない");
             var icons = context.TestIcons;
-            void ClickIcon(NotifyIcon icon, MouseButtons button = MouseButtons.Left) =>
-                icons.OnQuotaMouseClick(icon, new MouseEventArgs(button, 1, 0, 0, 0));
+            bool tray = args.Contains("--tray");
+            void ClickIcon(NotifyIcon icon, MouseButtons button = MouseButtons.Left)
+            {
+                if (tray && button == MouseButtons.Left) ClickPublishedIcon(icon);
+                else icons.OnQuotaMouseClick(icon, new MouseEventArgs(button, 1, 0, 0, 0));
+            }
             bool Selected(string name) => list.SelectedItems.Count == 1 && list.SelectedItems[0].Text == name &&
                 list.FocusedItem == list.SelectedItems[0];
             var history = quotas.Controls.OfType<SplitContainer>().Single().Panel2.Controls.OfType<ListView>().Single();
@@ -94,6 +122,16 @@ internal static class Program
             ClickIcon(icons.CombinedIcon);
             Check(Selected("Antigravity gemini-weekly") && history.Items.Count == 1 &&
                 history.Items[0].SubItems[1].Text == "15%", "集約アイコンから代表枠の履歴へ");
+            if (tray)
+            {
+                using var image = new Bitmap(quotas.Width, quotas.Height);
+                quotas.DrawToBitmap(image, quotas.Bounds with { X = 0, Y = 0 });
+                image.Save(Path.Combine(root, "quotas.png"));
+                SendMessage(list.Handle, 0x0100, (nint)Keys.Home, 0);
+                SendMessage(list.Handle, 0x0100, (nint)Keys.Down, 0);
+                Check(list.Focused && Selected("Codex 週間") && history.Items[0].SubItems[1].Text == "40%",
+                    "キーボードで枠と履歴を切り替え");
+            }
             visibility[4].PerformClick();
             ClickIcon(icons.CombinedIcon);
             Check(Selected("Codex 週間") && history.Items[0].SubItems[1].Text == "40%", "集約対象の切替を反映");
@@ -153,7 +191,7 @@ internal static class Program
             Check(Item("Claude").DropDownItems[0].Text!.Contains("残り?%"), "未受信を未知として表示");
             Check(Item("更新間隔").DropDownItems.OfType<ToolStripMenuItem>().Single(i => i.Text == "3分").Checked, "メニュー再表示時の選択保持");
             menu.Close(); owner.Hide();
-            File.WriteAllText(Path.Combine(root, "result.json"), JsonSerializer.Serialize(new { passed = true, checks, isolated = true, liveProviderCalled = false, osStartupChanged = false }, new JsonSerializerOptions { WriteIndented = true }));
+            File.WriteAllText(Path.Combine(root, "result.json"), JsonSerializer.Serialize(new { passed = true, checks, tray, isolated = true, liveProviderCalled = false, osStartupChanged = false }, new JsonSerializerOptions { WriteIndented = true }));
             Console.WriteLine($"PASS {checks}");
             if (scene == "settings") { Item("設定...").PerformClick(); Application.Run(context.TestSettings!); }
             else if (scene == "icons")

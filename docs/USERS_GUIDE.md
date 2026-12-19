@@ -2,13 +2,19 @@
 
 AgentTasktrayViewerは、Codex、Claude Code、Antigravityの使用量をWindowsのタスクトレイに表示する常駐アプリです。
 
+## インストールと更新
+
+Windows 11 x64向けの[配布ページ](https://github.com/KotorinChunChun/AgentTasktrayViewer/releases/tag/v0.0.3)から `AgentTasktrayViewer-0.0.3-setup.exe` を入手します。セットアップは未署名です。配布ページのSHA-256一覧と照合してください。[Microsoft Edgeでのダウンロード手順](https://github.com/KotorinChunChun/KotorinToys/blob/main/docs/github-release-download-edge.md)も参照できます。
+
+アプリには .NET 10 Desktop Runtime x64 が必要です。利用するサービスのCLIも別途導入してください。0.0.2からはアンインストールせず、アプリを終了して同じユーザーで同じ場所へ上書きします。設定と保存済みの履歴は引き継がれます。
+
 ## インストール後の起動
 
 インストール後はスタートメニューから「AgentTasktrayViewer」を起動してください。起動すると設定画面が開き、タスクトレイには使用量アイコンが表示されます。設定画面を閉じてもアプリは常駐し、もう一度起動すると既存の設定画面が開きます。タスクトレイの「^」を開くと、隠れているアイコンを確認できます。
 
 KotorinToysに収録した開発版は、本体の「起動 / 設定を開く」「停止させる」で操作できます。未パッケージ版では単体の「Windows起動時に開始」は利用できません。自動起動はKotorinToys側で管理し、別のMSIX版の予約と二重に有効にしないでください。
 
-初期状態ではWindows起動時の自動起動はOFFです。自動起動を有効にする場合は、タスクトレイアイコンを右クリックして「Windows起動時に開始」をONにしてください。
+初期状態ではWindows起動時の自動起動はOFFです。セットアップ版ではKotorinToys側で自動起動を設定してください。
 
 ## 基本操作
 
