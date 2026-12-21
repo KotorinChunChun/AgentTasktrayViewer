@@ -1,5 +1,16 @@
 # KotorinToys連携（開発者向け）
 
+## 管理用セットアップ
+
+ルートと配布内の `tool.json` は同一で、`distributionStatus` は `published`。製品IDは `agent-tasktray-viewer`、AppIdは `KotorinToys.AgentTasktrayViewer`。共通Innoでユーザー別に登録し、`maintenance/KotorinToys.Maintenance.exe` とその依存を含める。アプリは .NET 10 Desktop x64 を使用する。
+
+1. 採用コミットを隔離展開し、アプリをwin-x64のフレームワーク依存で発行する。定義・README・LICENSE・docs・configと、親の同一コミットから発行した自己完結型の保守ヘルパーとライセンスを含める。配布入力の機密検査を行う。
+2. 親の `installers/product.iss` に製品名・AppId・版・入力・出力と `RestoreStoppedApp=1` を指定する。手動導入と管理導入で同じ `AgentTasktrayViewer-版-setup.exe` を使う。
+3. 子のルートで `./scripts/New-ManagedManifest.ps1 -Payload <配布入力> -Distribution <セットアップのフォルダー>` を実行する。台帳とSHA-256一覧はセットアップと同じフォルダーに新規作成する。別の単体専用EXEを台帳に含めない。
+4. 親はこの子コミットを採用し、カタログで定義の版・公開区分と `toolRoot` を反映する。公開後にリリース索引を再生成し、対象リポジトリのタグ、台帳とセットアップのURL・容量・SHA-256を照合する。子のGitHub Releaseだけでは本体の一覧に反映されない。
+
+## 起動と管理
+
 通常起動すると設定画面が開く。設定画面を閉じてもトレイに常駐する。すでに起動しているときに引数なしで起動すると、既存プロセスの設定画面を開く。
 
 | 引数 | 用途 |
